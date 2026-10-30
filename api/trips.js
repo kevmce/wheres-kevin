@@ -80,17 +80,24 @@ const US_STATES = new Set([
 // ── Address parsing (for Amtrak) ──
 function extractCityFromAmtrakAddress(address) {
   if (!address) return null;
-  const parts = address.split(",").map(p => p.trim());
-  const cityStateZip = parts[parts.length - 1];
-  if (!cityStateZip) return null;
+  // Amtrak uses two formats:
+  //   "50 Massachusetts Avenue NE , Washington DC 20002-4214"
+  //   "Penn Station\nNew York NY\nUnited States"
+  // Split on commas or line breaks, and drop a trailing country line.
+  const parts = address
+    .split(/[,\n]/)
+    .map(p => p.trim())
+    .filter(Boolean)
+    .filter(p => !/^(united states( of america)?|usa|us)$/i.test(p));
 
-  const match = cityStateZip.match(/^(.+?)\s+([A-Z]{2})\s+\d{5}(-\d{4})?$/);
-  if (match) return match[1].trim();
+  // Look from the end for a "City ST" or "City ST ZIP" chunk
+  for (let i = parts.length - 1; i >= 0; i--) {
+    const m = parts[i].match(/^(.+?)\s+([A-Z]{2})(?:\s+\d{5}(?:-\d{4})?)?$/);
+    if (m && US_STATES.has(m[2])) return m[1].trim();
+  }
 
-  const noZip = cityStateZip.match(/^(.+?)\s+([A-Z]{2})$/);
-  if (noZip && US_STATES.has(noZip[2])) return noZip[1].trim();
-
-  return cityStateZip.replace(/\s+\d{5}(-\d{4})?$/, "").trim() || null;
+  const last = parts[parts.length - 1];
+  return last ? last.replace(/\s+\d{5}(-\d{4})?$/, "").trim() || null : null;
 }
 
 // ── Flighty description parsing ──
