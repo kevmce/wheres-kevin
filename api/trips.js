@@ -180,6 +180,8 @@ function parseEvent(event) {
       end,
       mode,
       _legType: "flighty",
+      _departs: event.start?.dateTime || null,
+      _arrives: event.end?.dateTime || null,
     };
   }
 
@@ -272,6 +274,58 @@ function isHomeCity(city, homeVariants) {
 }
 
 /**
+ * ── Connecting flights ──
+ *
+ * Collapse connections into one leg, so SFO→ORD→DCA becomes SFO→DCA and the
+ * layover city never shows up as its own trip.
+ *
+ * Two flights are a connection when the second leaves the city the first
+ * landed in within MAX_LAYOVER_HOURS. An out-and-back (DCA→BOS→DCA) is never
+ * a connection, however short the stop: that's a day trip.
+ */
+const MAX_LAYOVER_HOURS = 6;
+
+function collapseConnections(legs, homeCity) {
+  const homeVariants = buildHomeCityVariants(homeCity);
+  const sameCity = (a, b) =>
+    (isHomeCity(a, homeVariants) && isHomeCity(b, homeVariants)) ||
+    (a || "").toLowerCase().trim() === (b || "").toLowerCase().trim();
+
+  const result = [];
+  let lastFlight = null; // most recent flight in result, possibly already merged
+
+  for (const leg of legs) {
+    if (leg._legType !== "flighty") {
+      result.push(leg);
+      // Another travel leg in between means this isn't a simple connection
+      lastFlight = null;
+      continue;
+    }
+
+    const layoverHours = lastFlight
+      ? (new Date(leg._departs) - new Date(lastFlight._arrives)) / 36e5
+      : NaN;
+
+    const isConnection =
+      lastFlight && lastFlight._arrives && leg._departs &&
+      layoverHours >= 0 && layoverHours <= MAX_LAYOVER_HOURS &&
+      sameCity(lastFlight.city, leg.originCity) &&
+      !sameCity(lastFlight.originCity, leg.city);
+
+    if (isConnection) {
+      lastFlight.city = leg.city;
+      lastFlight.end = leg.end;
+      lastFlight._arrives = leg._arrives;
+    } else {
+      lastFlight = { ...leg };
+      result.push(lastFlight);
+    }
+  }
+
+  return result;
+}
+
+/**
  * ── Unified trip merger ──
  *
  * State machine approach:
@@ -290,7 +344,10 @@ function mergeLegsIntoTrips(legs, homeCity) {
   const homeVariants = buildHomeCityVariants(homeCity);
   const result = [];
 
-  const sorted = [...legs].sort((a, b) => a.start.localeCompare(b.start));
+  const sorted = collapseConnections(
+    [...legs].sort((a, b) => a.start.localeCompare(b.start)),
+    homeCity
+  );
 
   let currentTrip = null; // { city, start, end, mode }
 
