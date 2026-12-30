@@ -598,18 +598,6 @@ async function handler(req, res) {
     const events = response.data.items || [];
     const homeCity = process.env.HOME_CITY || "Arlington";
 
-    // Debug mode: /api/trips?debug=1 shows raw events
-    if (req.query && req.query.debug === "1") {
-      const raw = events.map(e => ({
-        summary: e.summary,
-        location: e.location,
-        description: e.description ? e.description.substring(0, 200) : null,
-        start: e.start,
-        end: e.end,
-      }));
-      return res.status(200).json({ ok: true, debug: true, event_count: events.length, events: raw });
-    }
-
     // Parse all events into legs, then merge into trips
     const legs = events.map(parseEvent).filter(Boolean);
     let trips = mergeLegsIntoTrips(legs, homeCity);
